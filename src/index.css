@@ -1,0 +1,67 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root,
+:root[data-font="industrial"] {
+  --kv-font-display: "Oswald", ui-sans-serif, system-ui, sans-serif;
+  --kv-font-sans: "Space Mono", ui-monospace, SFMono-Regular, monospace;
+  --kv-font-mono: "Space Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root[data-font="technical"] {
+  --kv-font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --kv-font-sans: "Public Sans", ui-sans-serif, system-ui, sans-serif;
+  --kv-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root[data-font="geometric"] {
+  --kv-font-display: "Outfit", ui-sans-serif, system-ui, sans-serif;
+  --kv-font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --kv-font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root[data-font="editorial"] {
+  --kv-font-display: "Fraunces", Georgia, serif;
+  --kv-font-sans: "Lora", Georgia, serif;
+  --kv-font-mono: "Space Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@theme {
+  --font-display: var(--kv-font-display);
+  --font-sans: var(--kv-font-sans);
+  --font-mono: var(--kv-font-mono);
+}
+
+@layer base {
+  html {
+    font-family: var(--kv-font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--kv-font-display);
+  }
+
+  code, pre, .font-mono {
+    font-family: var(--kv-font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::selection {
+    background-color: #E34A27;
+    color: #F8F7F4;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

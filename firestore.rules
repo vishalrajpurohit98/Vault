@@ -1,0 +1,140 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened Global Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Validation Blueprint: VaultMeta
+    function isValidVaultMeta(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'salt', 'verifier', 'verifierIv', 'kdfIterations', 'autoLockMinutes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'salt', 'verifier', 'verifierIv', 'kdfIterations', 'autoLockMinutes', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.salt is string
+        && data.salt.size() >= 16
+        && data.salt.size() <= 64
+        && data.verifier is string
+        && data.verifier.size() >= 16
+        && data.verifier.size() <= 512
+        && data.verifierIv is string
+        && data.verifierIv.size() >= 12
+        && data.verifierIv.size() <= 64
+        && data.kdfIterations is int
+        && data.kdfIterations >= 100000
+        && data.kdfIterations <= 2000000
+        && data.autoLockMinutes is int
+        && data.autoLockMinutes >= 0
+        && data.autoLockMinutes <= 1440
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: VaultItem
+    function isValidVaultItem(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'category', 'favorite', 'iv', 'ciphertext', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'category', 'favorite', 'iv', 'ciphertext', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.category is string
+        && data.category in ['login', 'card', 'note', 'identity']
+        && data.favorite is bool
+        && data.iv is string
+        && data.iv.size() >= 12
+        && data.iv.size() <= 64
+        && data.ciphertext is string
+        && data.ciphertext.size() >= 16
+        && data.ciphertext.size() <= 32768
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Vault Metadata Collection (strictly single 'config' doc per verified owner)
+    match /users/{userId}/vaultMeta/{metaId} {
+      allow get: if isOwner(userId) && metaId == 'config' && (resource == null || existing().uid == request.auth.uid);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && metaId == 'config'
+        && isValidVaultMeta(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && metaId == 'config'
+        && isValidVaultMeta(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update auto-lock timeout
+          incoming().diff(existing()).affectedKeys().hasOnly(['autoLockMinutes', 'updatedAt'])
+          // Action: Rotate master password & re-key verifier
+          || incoming().diff(existing()).affectedKeys().hasOnly(['salt', 'verifier', 'verifierIv', 'kdfIterations', 'updatedAt'])
+        );
+      allow delete: if isOwner(userId) && metaId == 'config' && existing().uid == request.auth.uid;
+    }
+
+    // Encrypted Vault Items Collection
+    match /users/{userId}/items/{itemId} {
+      allow get: if isOwner(userId) && isValidId(itemId) && (resource == null || existing().uid == request.auth.uid);
+      allow list: if isOwner(userId) && resource.data.uid == request.auth.uid;
+      allow create: if isOwner(userId)
+        && isValidId(itemId)
+        && isValidVaultItem(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(itemId)
+        && isValidVaultItem(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Pin/unpin favorite
+          incoming().diff(existing()).affectedKeys().hasOnly(['favorite', 'updatedAt'])
+          // Action: Update encrypted credential payload or category
+          || incoming().diff(existing()).affectedKeys().hasOnly(['category', 'favorite', 'iv', 'ciphertext', 'updatedAt'])
+        );
+      allow delete: if isOwner(userId) && isValidId(itemId) && existing().uid == request.auth.uid;
+    }
+  }
+}

@@ -1,0 +1,132 @@
+{
+  "entities": {
+    "VaultMeta": {
+      "title": "VaultMeta",
+      "description": "Zero-knowledge vault key derivation parameters and client-side password verifier for a user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "salt": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 64,
+          "description": "Base64-encoded 16-byte PBKDF2 salt."
+        },
+        "verifier": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 512,
+          "description": "Base64 AES-GCM encrypted constant used to verify the master password locally."
+        },
+        "verifierIv": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 64,
+          "description": "Base64 12-byte IV for the verifier ciphertext."
+        },
+        "kdfIterations": {
+          "type": "integer",
+          "description": "PBKDF2-SHA256 iteration count."
+        },
+        "autoLockMinutes": {
+          "type": "integer",
+          "description": "Inactivity timeout in minutes before locking the vault in memory (0 disables auto-lock)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "salt",
+        "verifier",
+        "verifierIv",
+        "kdfIterations",
+        "autoLockMinutes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VaultItem": {
+      "title": "VaultItem",
+      "description": "Client-side AES-256-GCM encrypted password or secret vault record.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["login", "card", "note", "identity"],
+          "description": "Vault entry category."
+        },
+        "favorite": {
+          "type": "boolean",
+          "description": "Whether the item is pinned as a favorite."
+        },
+        "iv": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 64,
+          "description": "Base64 12-byte AES-GCM initialization vector."
+        },
+        "ciphertext": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 32768,
+          "description": "Base64 AES-GCM encrypted JSON payload containing title, username, password, URL, notes, and TOTP secret."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "category",
+        "favorite",
+        "iv",
+        "ciphertext",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/vaultMeta/{metaId}": {
+      "schema": {
+        "$ref": "#/entities/VaultMeta"
+      },
+      "description": "Stores the user's PBKDF2 salt, iteration count, encrypted verifier, and auto-lock settings at document ID 'config'."
+    },
+    "/users/{userId}/items/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/VaultItem"
+      },
+      "description": "Stores end-to-end client-encrypted credential records owned exclusively by the authenticated user."
+    }
+  }
+}
