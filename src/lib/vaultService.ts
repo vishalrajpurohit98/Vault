@@ -20,6 +20,7 @@ import {
   encryptJSON,
   generateSalt,
 } from './crypto';
+import { Firestore } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import {
   DecryptedVaultPayload,
@@ -28,6 +29,13 @@ import {
   VaultItem,
   VaultMetaDoc,
 } from '../types/vault';
+
+function requireDb(): Firestore {
+  if (!db) {
+    throw new Error('Firebase Firestore is not configured.');
+  }
+  return db;
+}
 
 function toDate(value: unknown): Date {
   if (value instanceof Timestamp) {
@@ -39,7 +47,7 @@ function toDate(value: unknown): Date {
 export async function fetchVaultMeta(uid: string): Promise<VaultMetaDoc | null> {
   const path = `users/${uid}/vaultMeta/config`;
   try {
-    const snap = await getDoc(doc(db, 'users', uid, 'vaultMeta', 'config'));
+    const snap = await getDoc(doc(requireDb(), 'users', uid, 'vaultMeta', 'config'));
     if (!snap.exists()) return null;
     const data = snap.data();
     return {
@@ -71,7 +79,7 @@ export async function createVaultMeta(
   const clampedLock = Math.max(0, Math.min(1440, Math.round(autoLockMinutes)));
 
   try {
-    await setDoc(doc(db, 'users', uid, 'vaultMeta', 'config'), {
+    await setDoc(doc(requireDb(), 'users', uid, 'vaultMeta', 'config'), {
       uid,
       salt,
       verifier,
@@ -107,7 +115,7 @@ export async function updateAutoLockSetting(
   const path = `users/${uid}/vaultMeta/config`;
   const clampedLock = Math.max(0, Math.min(1440, Math.round(autoLockMinutes)));
   try {
-    await updateDoc(doc(db, 'users', uid, 'vaultMeta', 'config'), {
+    await updateDoc(doc(requireDb(), 'users', uid, 'vaultMeta', 'config'), {
       autoLockMinutes: clampedLock,
       updatedAt: serverTimestamp(),
     });
@@ -123,7 +131,7 @@ export function subscribeVaultItems(
   onDecryptionIssue?: (count: number) => void
 ): () => void {
   const path = `users/${uid}/items`;
-  const q = query(collection(db, 'users', uid, 'items'), where('uid', '==', uid));
+  const q = query(collection(requireDb(), 'users', uid, 'items'), where('uid', '==', uid));
 
   return onSnapshot(
     q,
@@ -213,7 +221,7 @@ export async function saveVaultItem(
   }
 
   const path = `users/${uid}/items/${itemId}`;
-  const docRef = doc(db, 'users', uid, 'items', itemId);
+  const docRef = doc(requireDb(), 'users', uid, 'items', itemId);
 
   try {
     if (existingId) {
@@ -259,7 +267,8 @@ export async function importVaultItemsBatch(
 
   for (let i = 0; i < entries.length; i += CHUNK_SIZE) {
     const chunk = entries.slice(i, i + CHUNK_SIZE);
-    const batch = writeBatch(db);
+    const firestore = requireDb();
+    const batch = writeBatch(firestore);
     for (const entry of chunk) {
       const itemId = crypto.randomUUID();
       const sanitized = validateAndSanitizePayload(entry.payload);
@@ -267,7 +276,7 @@ export async function importVaultItemsBatch(
       if (ciphertext.length > VAULT_CONSTRAINTS.MAX_CIPHERTEXT_LENGTH) {
         continue;
       }
-      batch.set(doc(db, 'users', uid, 'items', itemId), {
+      batch.set(doc(firestore, 'users', uid, 'items', itemId), {
         uid,
         category: entry.category,
         favorite: entry.favorite,
@@ -299,11 +308,12 @@ export async function replaceVaultItemsBatch(
   }>
 ): Promise<number> {
   try {
-    const q = query(collection(db, 'users', uid, 'items'), where('uid', '==', uid));
+    const firestore = requireDb();
+    const q = query(collection(firestore, 'users', uid, 'items'), where('uid', '==', uid));
     const snap = await getDocs(q);
     const CHUNK_SIZE = 400;
     for (let i = 0; i < snap.docs.length; i += CHUNK_SIZE) {
-      const batch = writeBatch(db);
+      const batch = writeBatch(firestore);
       for (const docSnap of snap.docs.slice(i, i + CHUNK_SIZE)) {
         batch.delete(docSnap.ref);
       }
@@ -323,7 +333,7 @@ export async function toggleFavoriteItem(
 ): Promise<void> {
   const path = `users/${uid}/items/${itemId}`;
   try {
-    await updateDoc(doc(db, 'users', uid, 'items', itemId), {
+    await updateDoc(doc(requireDb(), 'users', uid, 'items', itemId), {
       favorite,
       updatedAt: serverTimestamp(),
     });
@@ -335,7 +345,7 @@ export async function toggleFavoriteItem(
 export async function deleteVaultItem(uid: string, itemId: string): Promise<void> {
   const path = `users/${uid}/items/${itemId}`;
   try {
-    await deleteDoc(doc(db, 'users', uid, 'items', itemId));
+    await deleteDoc(doc(requireDb(), 'users', uid, 'items', itemId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -360,8 +370,9 @@ export async function rotateMasterPassword(
   );
 
   // Commit vaultMeta update + item re-encryptions in batches
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'users', uid, 'vaultMeta', 'config'), {
+  const firestore = requireDb();
+  const batch = writeBatch(firestore);
+  batch.update(doc(firestore, 'users', uid, 'vaultMeta', 'config'), {
     salt: newSalt,
     verifier,
     verifierIv,
@@ -371,7 +382,7 @@ export async function rotateMasterPassword(
 
   const firstChunk = encryptedPayloads.slice(0, 400);
   for (const entry of firstChunk) {
-    batch.update(doc(db, 'users', uid, 'items', entry.item.id), {
+    batch.update(doc(firestore, 'users', uid, 'items', entry.item.id), {
       category: entry.item.category,
       favorite: entry.item.favorite,
       iv: entry.iv,
@@ -383,9 +394,9 @@ export async function rotateMasterPassword(
   try {
     await batch.commit();
     for (let i = 400; i < encryptedPayloads.length; i += 400) {
-      const extraBatch = writeBatch(db);
+      const extraBatch = writeBatch(firestore);
       for (const entry of encryptedPayloads.slice(i, i + 400)) {
-        extraBatch.update(doc(db, 'users', uid, 'items', entry.item.id), {
+        extraBatch.update(doc(firestore, 'users', uid, 'items', entry.item.id), {
           category: entry.item.category,
           favorite: entry.item.favorite,
           iv: entry.iv,
@@ -414,17 +425,18 @@ export async function rotateMasterPassword(
 
 export async function resetEntireVault(uid: string): Promise<void> {
   try {
-    const q = query(collection(db, 'users', uid, 'items'), where('uid', '==', uid));
+    const firestore = requireDb();
+    const q = query(collection(firestore, 'users', uid, 'items'), where('uid', '==', uid));
     const snap = await getDocs(q);
     const CHUNK_SIZE = 400;
     for (let i = 0; i < snap.docs.length; i += CHUNK_SIZE) {
-      const batch = writeBatch(db);
+      const batch = writeBatch(firestore);
       for (const docSnap of snap.docs.slice(i, i + CHUNK_SIZE)) {
         batch.delete(docSnap.ref);
       }
       await batch.commit();
     }
-    await deleteDoc(doc(db, 'users', uid, 'vaultMeta', 'config'));
+    await deleteDoc(doc(firestore, 'users', uid, 'vaultMeta', 'config'));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `users/${uid}/vaultMeta/config`);
   }

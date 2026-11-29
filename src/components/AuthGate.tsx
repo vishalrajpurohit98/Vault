@@ -18,6 +18,7 @@ interface AuthGateProps {
   metaLoading: boolean;
   vaultMeta: VaultMetaDoc | null;
   authError: string | null;
+  firebaseReady?: boolean;
   onGoogleSignIn: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onCreateMasterPassword: (password: string) => Promise<void>;
@@ -33,6 +34,7 @@ export function AuthGate({
   metaLoading,
   vaultMeta,
   authError,
+  firebaseReady = true,
   onGoogleSignIn,
   onSignOut,
   onCreateMasterPassword,
@@ -177,8 +179,9 @@ export function AuthGate({
 
                   <button
                     type="button"
+                    disabled={!firebaseReady}
                     onClick={() => void onGoogleSignIn()}
-                    className="w-full min-h-[44px] flex items-center justify-center gap-3 px-5 py-3.5 text-xs font-bold uppercase tracking-widest text-[#F8F7F4] bg-[#111113] hover:bg-[#E34A27] dark:bg-[#F8F7F4] dark:text-[#111113] dark:hover:bg-[#E34A27] dark:hover:text-[#F8F7F4] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    className="w-full min-h-[44px] flex items-center justify-center gap-3 px-5 py-3.5 text-xs font-bold uppercase tracking-widest text-[#F8F7F4] bg-[#111113] hover:bg-[#E34A27] dark:bg-[#F8F7F4] dark:text-[#111113] dark:hover:bg-[#E34A27] dark:hover:text-[#F8F7F4] disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <ShieldCheck className="w-4 h-4" />
                     Continue with Google

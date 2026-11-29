@@ -25,7 +25,7 @@ import {
   evaluatePasswordStrength,
   verifyMasterKey,
 } from './lib/crypto';
-import { auth, googleProvider } from './lib/firebase';
+import { auth, firebaseInitError, googleProvider } from './lib/firebase';
 import {
   createVaultMeta,
   deleteVaultItem,
@@ -72,20 +72,28 @@ function getSectionTitle(section: NavSection): string {
 
 function VaultWorkspace() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    const saved = localStorage.getItem('keystone_theme');
-    if (saved === 'dark' || saved === 'light') return saved;
+    try {
+      const saved = localStorage.getItem('keystone_theme');
+      if (saved === 'dark' || saved === 'light') return saved;
+    } catch {
+      // ignore storage restrictions
+    }
     return 'light';
   });
 
   const [fontPreset, setFontPreset] = useState<FontPreset>(() => {
-    const saved = localStorage.getItem('keystone_font_preset');
-    if (
-      saved === 'industrial' ||
-      saved === 'technical' ||
-      saved === 'geometric' ||
-      saved === 'editorial'
-    ) {
-      return saved;
+    try {
+      const saved = localStorage.getItem('keystone_font_preset');
+      if (
+        saved === 'industrial' ||
+        saved === 'technical' ||
+        saved === 'geometric' ||
+        saved === 'editorial'
+      ) {
+        return saved;
+      }
+    } catch {
+      // ignore storage restrictions
     }
     return 'industrial';
   });
@@ -97,12 +105,20 @@ function VaultWorkspace() {
     } else {
       root.classList.remove('dark');
     }
-    localStorage.setItem('keystone_theme', theme);
+    try {
+      localStorage.setItem('keystone_theme', theme);
+    } catch {
+      // ignore storage restrictions
+    }
   }, [theme]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-font', fontPreset);
-    localStorage.setItem('keystone_font_preset', fontPreset);
+    try {
+      localStorage.setItem('keystone_font_preset', fontPreset);
+    } catch {
+      // ignore storage restrictions
+    }
   }, [fontPreset]);
 
   const toggleTheme = useCallback(() => {
@@ -110,8 +126,8 @@ function VaultWorkspace() {
   }, []);
 
   const [user, setUser] = useState<User | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
-  const [authError, setAuthError] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState(() => Boolean(auth));
+  const [authError, setAuthError] = useState<string | null>(() => firebaseInitError);
 
   const [vaultMeta, setVaultMeta] = useState<VaultMetaDoc | null>(null);
   const [metaLoading, setMetaLoading] = useState(false);
@@ -140,6 +156,10 @@ function VaultWorkspace() {
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    if (!auth) {
+      setAuthLoading(false);
+      return;
+    }
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       setAuthLoading(false);
@@ -152,6 +172,11 @@ function VaultWorkspace() {
         try {
           const meta = await fetchVaultMeta(nextUser.uid);
           setVaultMeta(meta);
+        } catch (err) {
+          setAuthError(
+            err instanceof Error ? err.message : 'Unable to reach Firebase vault.'
+          );
+          setVaultMeta(null);
         } finally {
           setMetaLoading(false);
         }
@@ -231,6 +256,13 @@ function VaultWorkspace() {
   }, [cryptoKey]);
 
   const handleGoogleSignIn = async () => {
+    if (!auth) {
+      setAuthError(
+        firebaseInitError ||
+          'Firebase is not configured yet. Update firebase-applet-config.json first.'
+      );
+      return;
+    }
     setAuthError(null);
     try {
       await signInWithPopup(auth, googleProvider);
@@ -243,7 +275,9 @@ function VaultWorkspace() {
 
   const handleSignOut = async () => {
     handleLockVault();
-    await signOut(auth);
+    if (auth) {
+      await signOut(auth);
+    }
   };
 
   const handleCreateMasterPassword = async (password: string) => {
@@ -461,6 +495,7 @@ function VaultWorkspace() {
         metaLoading={metaLoading}
         vaultMeta={vaultMeta}
         authError={authError}
+        firebaseReady={Boolean(auth) && !firebaseInitError}
         onGoogleSignIn={handleGoogleSignIn}
         onSignOut={handleSignOut}
         onCreateMasterPassword={handleCreateMasterPassword}
