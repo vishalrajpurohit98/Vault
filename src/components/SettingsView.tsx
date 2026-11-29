@@ -32,6 +32,7 @@ import {
   VaultItem,
   VaultMetaDoc,
 } from '../types/vault';
+import { PWAInstallButton } from './PWAInstallButton';
 import { StrengthMeter } from './StrengthMeter';
 
 interface SettingsViewProps {
@@ -573,6 +574,18 @@ export function SettingsView({
             >
               {theme === 'dark' ? 'Switch to Light' : 'Switch to Dark'}
             </button>
+          </div>
+
+          <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+            <div>
+              <div className="text-xs font-bold uppercase tracking-wider">
+                Install as Web App (PWA)
+              </div>
+              <div className="text-[11px] text-[#111113]/65 dark:text-[#F8F7F4]/65 mt-1">
+                Launch Keystone Vault in a standalone window on desktop or mobile.
+              </div>
+            </div>
+            <PWAInstallButton variant="card" />
           </div>
         </section>
 

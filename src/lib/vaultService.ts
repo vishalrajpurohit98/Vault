@@ -2,7 +2,8 @@ import {
   collection,
   deleteDoc,
   doc,
-  getDoc,
+  Firestore,
+  getDocFromServer,
   getDocs,
   onSnapshot,
   query,
@@ -20,7 +21,6 @@ import {
   encryptJSON,
   generateSalt,
 } from './crypto';
-import { Firestore } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import {
   DecryptedVaultPayload,
@@ -47,7 +47,7 @@ function toDate(value: unknown): Date {
 export async function fetchVaultMeta(uid: string): Promise<VaultMetaDoc | null> {
   const path = `users/${uid}/vaultMeta/config`;
   try {
-    const snap = await getDoc(doc(requireDb(), 'users', uid, 'vaultMeta', 'config'));
+    const snap = await getDocFromServer(doc(requireDb(), 'users', uid, 'vaultMeta', 'config'));
     if (!snap.exists()) return null;
     const data = snap.data();
     return {
@@ -79,7 +79,7 @@ export async function createVaultMeta(
   const clampedLock = Math.max(0, Math.min(1440, Math.round(autoLockMinutes)));
 
   try {
-    await setDoc(doc(requireDb(), 'users', uid, 'vaultMeta', 'config'), {
+    const writePromise = setDoc(doc(requireDb(), 'users', uid, 'vaultMeta', 'config'), {
       uid,
       salt,
       verifier,
@@ -89,6 +89,16 @@ export async function createVaultMeta(
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      window.setTimeout(() => {
+        reject(
+          new Error(
+            'Timed out connecting to Firestore. Verify Firestore Database is created, firestore.rules are published, and firestoreDatabaseId in firebase-applet-config.json is set to "(default)".'
+          )
+        );
+      }, 12000);
+    });
+    await Promise.race([writePromise, timeoutPromise]);
     const now = new Date();
     return {
       key,

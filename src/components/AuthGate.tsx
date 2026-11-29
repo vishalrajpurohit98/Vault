@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { VaultMetaDoc } from '../types/vault';
+import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
 import { StrengthMeter } from './StrengthMeter';
 
 interface AuthGateProps {
@@ -70,9 +71,14 @@ export function AuthGate({
       setPassword('');
       setConfirmPassword('');
     } catch (err) {
-      setLocalError(
-        err instanceof Error ? err.message : 'Failed to initialize vault.'
-      );
+      let msg = err instanceof Error ? err.message : 'Failed to initialize vault.';
+      try {
+        const parsed = JSON.parse(msg) as { error?: string };
+        if (parsed.error) msg = parsed.error;
+      } catch {
+        // plain error string
+      }
+      setLocalError(msg);
     } finally {
       setSubmitting(false);
     }
@@ -126,6 +132,7 @@ export function AuthGate({
             Keystone Vault
           </span>
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <PWAInstallButton variant="header" />
             <button
               type="button"
               onClick={onToggleTheme}
@@ -200,6 +207,13 @@ export function AuthGate({
                       This password encrypts every secret locally. It is never transmitted or stored anywhere.
                     </p>
                   </div>
+
+                  {authError && (
+                    <div className="flex items-start gap-2.5 p-3 border-2 border-[#E34A27] bg-[#F8F7F4] dark:bg-[#111113] text-xs text-[#E34A27]">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{authError}</span>
+                    </div>
+                  )}
 
                   <div>
                     <label
@@ -432,6 +446,7 @@ export function AuthGate({
           </div>
         </div>
       </main>
+      <OfflineIndicator />
     </div>
   );
 }

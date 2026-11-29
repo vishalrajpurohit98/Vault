@@ -16,6 +16,7 @@ import { GeneratorView } from './components/GeneratorView';
 import { ItemDetail } from './components/ItemDetail';
 import { ItemEditorModal } from './components/ItemEditorModal';
 import { ItemList } from './components/ItemList';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { SecurityAuditView } from './components/SecurityAuditView';
 import { SettingsView } from './components/SettingsView';
 import { VaultSidebar } from './components/VaultSidebar';
@@ -168,14 +169,29 @@ function VaultWorkspace() {
       setSelectedId(null);
 
       if (nextUser) {
+        setAuthError(null);
         setMetaLoading(true);
         try {
           const meta = await fetchVaultMeta(nextUser.uid);
           setVaultMeta(meta);
         } catch (err) {
-          setAuthError(
-            err instanceof Error ? err.message : 'Unable to reach Firebase vault.'
-          );
+          let readable = 'Unable to reach Firebase Firestore.';
+          if (err instanceof Error) {
+            try {
+              const parsed = JSON.parse(err.message) as { error?: string };
+              readable = parsed.error || err.message;
+            } catch {
+              readable = err.message;
+            }
+          }
+          if (
+            readable.toLowerCase().includes('offline') ||
+            readable.toLowerCase().includes('not_found') ||
+            readable.toLowerCase().includes('does not exist')
+          ) {
+            readable = `${readable} Verify Firestore Database is created and firestoreDatabaseId in firebase-applet-config.json is set to "(default)" for your own Firebase project.`;
+          }
+          setAuthError(readable);
           setVaultMeta(null);
         } finally {
           setMetaLoading(false);
@@ -267,9 +283,15 @@ function VaultWorkspace() {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      setAuthError(
-        err instanceof Error ? err.message : 'Google sign-in failed.'
-      );
+      const msg =
+        err instanceof Error ? err.message : 'Google sign-in failed.';
+      if (msg.includes('auth/unauthorized-domain')) {
+        setAuthError(
+          `Domain "${window.location.hostname}" is not authorized in the configured Firebase project. Point firebase-applet-config.json to your own Firebase project and add "${window.location.hostname}" under Authentication → Settings → Authorized domains.`
+        );
+      } else {
+        setAuthError(msg);
+      }
     }
   };
 
@@ -570,7 +592,7 @@ function VaultWorkspace() {
             </h1>
           </div>
 
-          <div className="flex items-center gap-3 md:flex-1 md:max-w-md justify-end shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 md:flex-1 md:max-w-lg justify-end shrink-0">
             {isListSection && (
               <div className="hidden md:block relative flex-1 max-w-xs">
                 <Search className="w-3.5 h-3.5 text-[#111113]/50 dark:text-[#F8F7F4]/50 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -594,6 +616,8 @@ function VaultWorkspace() {
                 )}
               </div>
             )}
+
+            <PWAInstallButton variant="header" />
 
             <button
               type="button"
@@ -784,6 +808,8 @@ function VaultWorkspace() {
           {copyToast}
         </div>
       )}
+
+      <OfflineIndicator />
     </div>
   );
 }
