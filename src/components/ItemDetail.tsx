@@ -458,6 +458,85 @@ export function ItemDetail({
                     )}
                 </div>
               </div>
+
+              {payload.username && (
+                <div className="p-4 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#111113]/55 dark:text-[#F8F7F4]/55 mb-1">
+                      Username or login ID
+                    </div>
+                    <div className="text-sm font-bold break-all">
+                      {payload.username}
+                    </div>
+                  </div>
+                  {renderCopyButton(
+                    payload.username,
+                    'Username',
+                    `detail-card-user-${item.id}`
+                  )}
+                </div>
+              )}
+
+              {payload.password && (
+                <div className="p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-[#111113]/55 dark:text-[#F8F7F4]/55 mb-1">
+                        Portal password
+                      </div>
+                      <div className="font-mono text-sm break-all select-all">
+                        {revealPassword ? (
+                          renderColoredPassword(payload.password)
+                        ) : (
+                          <span className="tracking-wider">
+                            {'•'.repeat(Math.min(20, payload.password.length))}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setRevealPassword((prev) => !prev)}
+                        aria-label={revealPassword ? 'Hide password' : 'Reveal password'}
+                        className="min-w-[40px] min-h-[40px] md:min-w-0 md:min-h-0 flex items-center justify-center p-2 md:p-1.5 border border-[#111113] dark:border-[#F8F7F4] bg-[#EDEBE6] dark:bg-[#111113] cursor-pointer"
+                      >
+                        {revealPassword ? (
+                          <EyeOff className="w-4 h-4 md:w-3.5 md:h-3.5" />
+                        ) : (
+                          <Eye className="w-4 h-4 md:w-3.5 md:h-3.5" />
+                        )}
+                      </button>
+                      {renderCopyButton(
+                        payload.password,
+                        'Password',
+                        `detail-card-pass-${item.id}`
+                      )}
+                    </div>
+                  </div>
+                  <StrengthMeter password={payload.password} />
+                </div>
+              )}
+
+              {safeUrl && (
+                <div className="p-4 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#111113]/55 dark:text-[#F8F7F4]/55 mb-1">
+                      Website URL
+                    </div>
+                    <a
+                      href={safeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-[#E34A27] hover:underline break-all"
+                    >
+                      <span>{safeUrl}</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    </a>
+                  </div>
+                  {renderCopyButton(safeUrl, 'Website URL', `detail-card-url-${item.id}`)}
+                </div>
+              )}
             </>
           )}
 

@@ -2,5 +2,7 @@
   "name": "Keystone Vault",
   "description": "End-to-end encrypted password manager with client-side AES-256-GCM cryptography, TOTP authenticator, password generator, and security audit.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

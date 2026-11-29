@@ -318,3 +318,215 @@ export async function decryptLocalSnapshot(
 export function clearLocalSnapshot(uid: string): void {
   localStorage.removeItem(getLocalSnapshotStorageKey(uid));
 }
+
+function parseDelimitedLine(line: string, delimiter: string): string[] {
+  const result: string[] = [];
+  let current = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === delimiter && !inQuotes) {
+      result.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  result.push(current);
+  return result;
+}
+
+function normalizeHeader(h: string): string {
+  return h.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function parseExtraPairs(extraRaw: string): {
+  cardNumber?: string;
+  cardExpiry?: string;
+  cardCvv?: string;
+  formattedLines: string[];
+} {
+  if (!extraRaw.trim()) {
+    return { formattedLines: [] };
+  }
+  const parts = extraRaw
+    .split('|')
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  let cardNumber: string | undefined;
+  let cardExpiry: string | undefined;
+  let cardCvv: string | undefined;
+  const formattedLines: string[] = [];
+
+  for (const part of parts) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx > 0) {
+      const k = part.slice(0, eqIdx).trim();
+      const v = part.slice(eqIdx + 1).trim();
+      const kNorm = k.toLowerCase();
+      if (kNorm === 'card no' || kNorm === 'card number') {
+        cardNumber = v;
+      } else if (kNorm === 'expiry' || kNorm === 'exp' || kNorm === 'expiration') {
+        cardExpiry = v;
+      } else if (kNorm === 'cvv' || kNorm === 'cvc') {
+        cardCvv = v;
+      }
+      formattedLines.push(`${k}: ${v}`);
+    } else {
+      formattedLines.push(part);
+    }
+  }
+
+  return { cardNumber, cardExpiry, cardCvv, formattedLines };
+}
+
+export function mapRowsToBackupEntries(
+  rows: Array<Record<string, unknown>>
+): BackupEntry[] {
+  const entries: BackupEntry[] = [];
+
+  for (const rawRow of rows) {
+    const normalized: Record<string, string> = {};
+    for (const [key, val] of Object.entries(rawRow)) {
+      const cleanKey = normalizeHeader(key);
+      if (!cleanKey) continue;
+      normalized[cleanKey] = String(val ?? '').trim();
+    }
+
+    const title =
+      normalized.title ||
+      normalized.name ||
+      normalized.service ||
+      normalized.website ||
+      normalized.url ||
+      '';
+    const username =
+      normalized.username ||
+      normalized.loginusername ||
+      normalized.email ||
+      normalized.user ||
+      '';
+    const passwordRaw =
+      normalized.password || normalized.loginpassword || normalized.pass || '';
+    const password = passwordRaw === '***' ? '' : passwordRaw;
+    const url = normalized.url || normalized.website || normalized.link || '';
+    const totpSecret = normalized.totpsecret || normalized.totp || '';
+    const sheetCategory = normalized.category || '';
+    const tags = normalized.tags || '';
+    const baseNotes = normalized.notes || normalized.note || normalized.extra1 || '';
+    const extraRaw =
+      normalized.extralabelvalue ||
+      normalized.extra ||
+      normalized.additional ||
+      normalized.details ||
+      '';
+    const favVal = (normalized.favorite || normalized.fav || '').toLowerCase();
+    const favorite = favVal === 'yes' || favVal === 'true' || favVal === '1';
+
+    if (!title && !username && !password && !extraRaw) {
+      continue;
+    }
+
+    const extraParsed = parseExtraPairs(extraRaw);
+    const hasCardTag =
+      tags.toLowerCase().includes('#card') ||
+      sheetCategory.toLowerCase() === 'card' ||
+      (Boolean(extraParsed.cardNumber) &&
+        title.toLowerCase().includes('card'));
+
+    let category: VaultCategory = 'login';
+    if (hasCardTag && extraParsed.cardNumber) {
+      category = 'card';
+    } else if (sheetCategory.toLowerCase() === 'identity') {
+      category = 'identity';
+    } else if (
+      sheetCategory.toLowerCase() === 'note' ||
+      (!username && !password && !url && !extraParsed.cardNumber && (baseNotes || extraRaw))
+    ) {
+      category = 'note';
+    }
+
+    const noteSections: string[] = [];
+    if (sheetCategory) noteSections.push(`Category: ${sheetCategory}`);
+    if (tags) noteSections.push(`Tags: ${tags}`);
+    if (baseNotes) noteSections.push(baseNotes);
+    if (extraParsed.formattedLines.length > 0) {
+      noteSections.push(extraParsed.formattedLines.join('\n'));
+    }
+    if (passwordRaw === '***') {
+      noteSections.push('Password masked (***) in source sheet.');
+    }
+
+    entries.push({
+      category,
+      favorite,
+      payload: {
+        title: title || username || 'Imported Entry',
+        username: username || undefined,
+        password: password || undefined,
+        url: url || undefined,
+        totpSecret: totpSecret || undefined,
+        cardNumber: extraParsed.cardNumber || undefined,
+        cardExpiry: extraParsed.cardExpiry || undefined,
+        cardCvv: extraParsed.cardCvv || undefined,
+        notes: noteSections.join('\n').slice(0, 8192) || undefined,
+        passwordUpdatedAt: Date.now(),
+      },
+    });
+  }
+
+  return entries;
+}
+
+export function parseSpreadsheetBuffer(buffer: ArrayBuffer): BackupEntry[] {
+  const wb = XLSX.read(buffer, { type: 'array' });
+  const allEntries: BackupEntry[] = [];
+
+  for (const sheetName of wb.SheetNames) {
+    const sheet = wb.Sheets[sheetName];
+    if (!sheet) continue;
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
+      defval: '',
+    });
+    const parsed = mapRowsToBackupEntries(rows);
+    allEntries.push(...parsed);
+  }
+
+  return allEntries;
+}
+
+export function parseDelimitedText(text: string): BackupEntry[] {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trimEnd())
+    .filter((l) => l.trim().length > 0);
+  if (lines.length < 2) return [];
+
+  const firstLine = lines[0];
+  const tabCount = (firstLine.match(/\t/g) || []).length;
+  const commaCount = (firstLine.match(/,/g) || []).length;
+  const delimiter = tabCount > commaCount ? '\t' : ',';
+
+  const headers = parseDelimitedLine(firstLine, delimiter).map((h) => h.trim());
+  const rows: Array<Record<string, unknown>> = [];
+
+  for (let i = 1; i < lines.length; i++) {
+    const cols = parseDelimitedLine(lines[i], delimiter);
+    const rowObj: Record<string, unknown> = {};
+    headers.forEach((h, idx) => {
+      if (h) rowObj[h] = cols[idx] ?? '';
+    });
+    rows.push(rowObj);
+  }
+
+  return mapRowsToBackupEntries(rows);
+}
